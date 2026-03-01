@@ -380,6 +380,67 @@ class MaxHeapLL:
             count += 1
         return res
 
+
+# -------------------------
+# Min Heap for driver earnings (new feature)
+class MinHeapNode:
+    def __init__(self, driver_id, earnings):
+        self.driver_id = driver_id
+        self.earnings = earnings
+        self.next = None
+
+
+class MinHeapLL:
+    def __init__(self):
+        self.head = None
+
+    def insert(self, driver_id, earnings):
+        new_node = MinHeapNode(driver_id, earnings)
+        new_node.next = self.head
+        self.head = new_node
+        self._heapify()
+
+    def update_earnings(self, driver_id, additional_earnings):
+        temp = self.head
+        while temp:
+            if temp.driver_id == driver_id:
+                temp.earnings += additional_earnings
+                self._heapify()
+                return
+            temp = temp.next
+        self.insert(driver_id, additional_earnings)
+
+    def _heapify(self):
+        if not self.head or not self.head.next:
+            return
+        swapped = True
+        while swapped:
+            swapped = False
+            prev, curr = None, self.head
+            while curr and curr.next:
+                if curr.earnings > curr.next.earnings:
+                    nxt = curr.next
+                    curr.next = nxt.next
+                    nxt.next = curr
+                    if prev:
+                        prev.next = nxt
+                    else:
+                        self.head = nxt
+                    prev = nxt
+                    swapped = True
+                else:
+                    prev = curr
+                    curr = curr.next
+
+    def get_top_k_by_earnings(self, k):
+        res, temp, count = [], self.head, 0
+        while temp and count < k:
+            res.append((temp.driver_id, temp.earnings))
+            temp = temp.next
+            count += 1
+        return res
+
+
 # -------------------------
 # Uber App Focused
 class UberAppFocused:
@@ -393,6 +454,7 @@ class UberAppFocused:
         self.fares = Deque()
         self.next_ride_id = 1000
         self.driver_heap = MaxHeapLL()  # heap for driver ratings
+        self.driver_earnings = MinHeapLL()  # NEW: heap for driver earnings
 
     def input_int(self, prompt):
         while True:
@@ -560,6 +622,75 @@ class UberAppFocused:
         if not r: print("Ride not found.")
         else: print("Ride record:", r)
 
+    # NEW: Trip Completion Feature
+    def complete_trip(self):
+        info = self.pending.pop()
+        if not info: print("No pending rides to complete."); return
+        
+        dx, dy = map(int, input("Dropoff location x y: ").split())
+        ride_id = info["ride_id"]
+        pickup = info["pickup"]
+        
+        dist = math.sqrt((dx - pickup[0])**2 + (dy - pickup[1])**2)
+        base_fare = 5.0
+        per_km_rate = 2.0
+        fare = base_fare + (dist * per_km_rate)
+        
+        info["status"] = "completed"
+        info["dropoff"] = (dx, dy)
+        info["distance"] = dist
+        info["fare"] = fare
+        self.ride_history.insert(ride_id, info)
+        
+        driver_earnings = fare * 0.8
+        did = info["driver_id"]
+        self.driver_earnings.update_earnings(did, driver_earnings)
+        
+        self.fares.add_rear({"ride_id": ride_id, "fare": fare, "driver_id": did})
+        
+        drec = self.drivers.search(did)
+        if drec:
+            drec["online"] = True
+            self.drivers.insert(did, drec)
+            self.online.insert(did, drec["location"])
+        
+        print(f"Ride {ride_id} completed! Fare: ${fare:.2f}, Driver earnings: ${driver_earnings:.2f}")
+
+    # NEW: Driver Earnings Feature
+    def driver_earnings_feature(self):
+        print("Driver Earnings:\n1.View driver earnings\n2.Top-K earners")
+        c = input("choice: ").strip()
+        if c == "1":
+            did = self.input_int("Driver ID: ")
+            temp = self.driver_earnings.head
+            while temp:
+                if temp.driver_id == did:
+                    print(f"Driver {did} total earnings: ${temp.earnings:.2f}")
+                    return
+                temp = temp.next
+            print("No earnings record found for this driver.")
+        elif c == "2":
+            k = self.input_int("k (top k): ")
+            topk = self.driver_earnings.get_top_k_by_earnings(k)
+            print("Top-k highest earning drivers (did, earnings):", topk)
+        else:
+            print("Invalid.")
+
+    # NEW: Ride Analytics Feature
+    def ride_analytics(self):
+        print("\n--- Ride Analytics ---")
+        fare_list = self.fares.iterate()
+        total_fare = sum(f["fare"] for f in fare_list)
+        
+        print(f"Total completed rides: {len(fare_list)}")
+        print(f"Total fare collected: ${total_fare:.2f}")
+        print(f"Average fare per ride: ${total_fare/len(fare_list):.2f}" if fare_list else "No completed rides")
+        
+        print("\nTop 3 highest earning drivers:")
+        top3 = self.driver_earnings.get_top_k_by_earnings(3)
+        for did, earnings in top3:
+            print(f"  Driver {did}: ${earnings:.2f}")
+
     # Main menu
     def menu(self):
         while True:
@@ -573,6 +704,9 @@ class UberAppFocused:
             print("7) Cancellation Handling (SkipList + B+Tree)")
             print("8) Surge Pricing Trigger (SkipList + B+Tree)")
             print("9) Ride Details / View (B+ Tree)")
+            print("10) Trip Completion & Fare (NEW)")
+            print("11) Driver Earnings (NEW)")
+            print("12) Ride Analytics (NEW)")
             print("0) Exit")
             ch = input("Choice: ").strip()
             if ch == "1": self.user_profile()
@@ -584,6 +718,9 @@ class UberAppFocused:
             elif ch == "7": self.cancellation_handling()
             elif ch == "8": self.surge_pricing_trigger()
             elif ch == "9": self.ride_details_view()
+            elif ch == "10": self.complete_trip()
+            elif ch == "11": self.driver_earnings_feature()
+            elif ch == "12": self.ride_analytics()
             elif ch == "0": break
             else: print("Invalid choice.")
 
